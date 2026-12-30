@@ -1,4 +1,4 @@
-# بورتفوليو يسرى أبو السعود (جاهز للرفع على GitHub و Cloudflare Pages)
+# موقع يسرى أبو السعود — Yousra Graphic Designer (GitHub و Cloudflare Workers)
 
 ## محتويات المجلد
 - `index.html`: الموقع كاملًا (كل الصور والأيقونات مدمجة داخله بدون أي روابط مكسورة).

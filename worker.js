@@ -1,8 +1,10 @@
-// Cloudflare Pages Function: POST /api/order
-// Handles:
-//  1) Real email delivery with binary file attachments (Resend API)
-//  2) WhatsApp Business Cloud API media uploads + order notification to owner
-//  3) Automatic background WhatsApp receipt sent to customer's registered phone
+// Cloudflare Workers Entrypoint: worker.js
+// Serves Static Assets + handles POST /api/order:
+//  1) Meta WhatsApp Business Cloud API (text + real media/PDF attachments)
+//  2) Real email delivery with binary file attachments (Resend API)
+//  3) Instant Telegram Bot delivery with full order details + photos/PDF attachments
+
+const GRAPH_VERSION = 'v25.0';
 
 function toBase64(arrayBuffer) {
   const bytes = new Uint8Array(arrayBuffer);
@@ -14,12 +16,102 @@ function toBase64(arrayBuffer) {
   return btoa(binary);
 }
 
-function normalizePhone(raw) {
-  const digits = String(raw || '').replace(/\D/g, '');
-  if (!digits) return '';
-  if (digits.startsWith('01') && digits.length === 11) return '20' + digits.slice(1);
-  if (digits.startsWith('00')) return digits.slice(2);
-  return digits;
+function formatOrderText(fields) {
+  return [
+    `طلب تصميم جديد من الموقع`,
+    `-------------------------`,
+    `• الاسم: ${fields.client_name}`,
+    `• اسم البراند: ${fields.brand_name}`,
+    `• رقم واتساب العميل: ${fields.client_wa}`,
+    `• نوع التصميم / الخدمة: ${fields.service_type}`,
+    `• الهوية البصرية: ${fields.brand_identity}`,
+    fields.transfer_type ? `• نوع التحويل: ${fields.transfer_type}` : '',
+    fields.transfer_number ? `• رقم التحويل: ${fields.transfer_number}` : '',
+    `• تفاصيل الطلب:`,
+    fields.ad_details,
+  ].filter(Boolean).join('\n');
+}
+
+async function waUploadMedia(phoneNumberId, token, file) {
+  const name = file.name || 'attachment';
+  const mime = file.type || 'application/octet-stream';
+  const fd = new FormData();
+  fd.append('messaging_product', 'whatsapp');
+  fd.append('type', mime);
+  fd.append('file', file, name);
+
+  const res = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${phoneNumberId}/media`, {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${token}` },
+    body: fd,
+  });
+  if (!res.ok) return null;
+  const data = await res.json();
+  return data.id || null;
+}
+
+async function waSendText(phoneNumberId, token, to, text) {
+  const res = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${phoneNumberId}/messages`, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      messaging_product: 'whatsapp',
+      to,
+      type: 'text',
+      text: { body: text },
+    }),
+  });
+  return res.ok;
+}
+
+async function waSendMedia(phoneNumberId, token, to, mediaId, file, caption) {
+  const name = file.name || 'attachment';
+  const mime = (file.type || '').toLowerCase();
+  const isImage = mime.startsWith('image/') && !name.toLowerCase().endsWith('.pdf');
+  const type = isImage ? 'image' : 'document';
+
+  const mediaPayload = isImage
+    ? { id: mediaId, caption }
+    : { id: mediaId, filename: name, caption };
+
+  const res = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${phoneNumberId}/messages`, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      messaging_product: 'whatsapp',
+      to,
+      type,
+      [type]: mediaPayload,
+    }),
+  });
+  return res.ok;
+}
+
+async function sendToWhatsApp(env, fields, files) {
+  if (!env.WHATSAPP_TOKEN || !env.WHATSAPP_PHONE_NUMBER_ID || !env.OWNER_WHATSAPP) return false;
+  const token = env.WHATSAPP_TOKEN;
+  const phoneId = env.WHATSAPP_PHONE_NUMBER_ID;
+  const to = String(env.OWNER_WHATSAPP).replace(/\D/g, '');
+  if (!to) return false;
+
+  const text = formatOrderText(fields);
+  let ok = await waSendText(phoneId, token, to, text);
+
+  for (const file of files) {
+    const mediaId = await waUploadMedia(phoneId, token, file);
+    if (!mediaId) continue;
+    const caption = `مرفق طلب: ${fields.brand_name || fields.client_name} (${file.name || 'ملف'})`;
+    const mediaOk = await waSendMedia(phoneId, token, to, mediaId, file, caption);
+    if (mediaOk) ok = true;
+  }
+
+  return ok;
 }
 
 async function sendEmailWithResend(env, fields, files) {
@@ -33,20 +125,6 @@ async function sendEmailWithResend(env, fields, files) {
       content: toBase64(buf),
     });
   }
-  const textBody = [
-    `طلب تصميم جديد من الموقع`,
-    `-------------------------`,
-    `الاسم: ${fields.client_name}`,
-    `اسم البراند: ${fields.brand_name}`,
-    `رقم واتساب العميل: ${fields.client_wa}`,
-    `نوع الخدمة: ${fields.service_type}`,
-    `الهوية البصرية: ${fields.brand_identity}`,
-    `نوع التحويل: ${fields.transfer_type || '-'}`,
-    `رقم التحويل: ${fields.transfer_number || '-'}`,
-    `تفاصيل الطلب:`,
-    fields.ad_details,
-  ].join('\n');
-
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: {
@@ -57,64 +135,50 @@ async function sendEmailWithResend(env, fields, files) {
       from: fromEmail,
       to: [env.OWNER_EMAIL],
       subject: `طلب تصميم جديد — ${fields.brand_name || fields.client_name}`,
-      text: textBody,
+      text: formatOrderText(fields),
       attachments,
     }),
   });
   return res.ok;
 }
 
-async function waUploadMedia(env, file) {
-  const fd = new FormData();
-  fd.append('messaging_product', 'whatsapp');
-  fd.append('file', file, file.name || 'file');
-  const res = await fetch(`https://graph.facebook.com/v21.0/${env.WHATSAPP_PHONE_NUMBER_ID}/media`, {
-    method: 'POST',
-    headers: { 'Authorization': `Bearer ${env.WHATSAPP_TOKEN}` },
-    body: fd,
-  });
-  if (!res.ok) return null;
-  const json = await res.json();
-  return json.id || null;
-}
+async function sendToTelegram(env, fields, files) {
+  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return false;
+  const token = env.TELEGRAM_BOT_TOKEN;
+  const chatId = env.TELEGRAM_CHAT_ID;
+  const text = formatOrderText(fields);
 
-async function waSendText(env, to, body) {
-  const res = await fetch(`https://graph.facebook.com/v21.0/${env.WHATSAPP_PHONE_NUMBER_ID}/messages`, {
+  const msgRes = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${env.WHATSAPP_TOKEN}`,
-      'Content-Type': 'application/json',
-    },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      messaging_product: 'whatsapp',
-      to,
-      type: 'text',
-      text: { body },
+      chat_id: chatId,
+      text,
     }),
   });
-  return res.ok;
-}
 
-async function waSendMedia(env, to, file, mediaId, caption) {
-  const isPdf = (file.type || '').includes('pdf') || (file.name || '').toLowerCase().endsWith('.pdf');
-  const type = isPdf ? 'document' : 'image';
-  const payload = {
-    messaging_product: 'whatsapp',
-    to,
-    type,
-    [type]: { id: mediaId, caption },
-  };
-  if (isPdf) payload[type].filename = file.name || 'receipt.pdf';
+  let ok = msgRes.ok;
 
-  const res = await fetch(`https://graph.facebook.com/v21.0/${env.WHATSAPP_PHONE_NUMBER_ID}/messages`, {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${env.WHATSAPP_TOKEN}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(payload),
-  });
-  return res.ok;
+  for (const file of files) {
+    const mime = (file.type || '').toLowerCase();
+    const name = file.name || 'file';
+    const isImage = mime.startsWith('image/') && !name.toLowerCase().endsWith('.pdf');
+    const endpoint = isImage ? 'sendPhoto' : 'sendDocument';
+    const fieldName = isImage ? 'photo' : 'document';
+
+    const fd = new FormData();
+    fd.append('chat_id', chatId);
+    fd.append(fieldName, file, name);
+    fd.append('caption', `مرفق طلب: ${fields.brand_name || fields.client_name} (${name})`);
+
+    const fRes = await fetch(`https://api.telegram.org/bot${token}/${endpoint}`, {
+      method: 'POST',
+      body: fd,
+    });
+    if (fRes.ok) ok = true;
+  }
+
+  return ok;
 }
 
 async function handleOrderPost(request, env) {
@@ -133,54 +197,23 @@ async function handleOrderPost(request, env) {
     };
 
     const files = [];
-    for (const [key, val] of formData.entries()) {
+    for (const [, val] of formData.entries()) {
       if (val && typeof val === 'object' && typeof val.arrayBuffer === 'function' && val.size > 0) {
         files.push(val);
       }
     }
 
-    const canWa = Boolean(env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID);
+    const canWhatsApp = Boolean(env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID && env.OWNER_WHATSAPP);
+    const canTelegram = Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID);
     const canEmail = Boolean(env.RESEND_API_KEY && env.OWNER_EMAIL);
     let sent = false;
 
     if (channel === 'email') {
-      if (canEmail) {
-        sent = await sendEmailWithResend(env, fields, files);
-      }
-    } else if (channel === 'receipt') {
-      const clientPhone = normalizePhone(fields.client_wa);
-      if (canWa && clientPhone) {
-        const receiptText = `مرحباً ${fields.client_name || ''} 👋\nتم التوصيل بيسرى مصممة الجرافيك وسيتم الرد عليك من خدمة العملاء خلال 24 ساعة.${fields.brand_name ? '\n• البراند: ' + fields.brand_name : ''}`;
-        sent = await waSendText(env, clientPhone, receiptText);
-      }
+      if (canEmail) sent = await sendEmailWithResend(env, fields, files);
+    } else if (channel === 'telegram') {
+      if (canTelegram) sent = await sendToTelegram(env, fields, files);
     } else {
-      // 'whatsapp' full order + attachments to owner
-      const ownerPhone = normalizePhone(env.OWNER_WHATSAPP);
-      if (canWa && ownerPhone) {
-        const msg = [
-          `طلب تصميم جديد من الموقع`,
-          `• الاسم: ${fields.client_name}`,
-          `• اسم البراند: ${fields.brand_name}`,
-          `• رقم واتساب العميل: ${fields.client_wa}`,
-          `• نوع التصميم: ${fields.service_type}`,
-          `• الهوية البصرية: ${fields.brand_identity}`,
-          fields.transfer_type ? `• نوع التحويل: ${fields.transfer_type}` : '',
-          fields.transfer_number ? `• رقم التحويل: ${fields.transfer_number}` : '',
-          `• التفاصيل: ${fields.ad_details}`,
-        ].filter(Boolean).join('\n');
-
-        sent = await waSendText(env, ownerPhone, msg);
-        for (const f of files) {
-          const mediaId = await waUploadMedia(env, f);
-          if (mediaId) {
-            await waSendMedia(env, ownerPhone, f, mediaId, `مرفق طلب: ${fields.brand_name || fields.client_name}`);
-          }
-        }
-      }
-      // Also send backup email with attachments if configured
-      if (!sent && canEmail) {
-        sent = await sendEmailWithResend(env, fields, files);
-      }
+      if (canWhatsApp) sent = await sendToWhatsApp(env, fields, files);
     }
 
     if (!sent) {
