@@ -45,6 +45,12 @@ function formatOrderText(fields) {
     `• الاسم: ${fields.client_name}`,
     `• اسم البراند: ${fields.brand_name}`,
     `• رقم واتساب العميل: ${fields.client_wa}`,
+    (() => {
+      let digits = String(fields.client_wa || '').replace(/\D/g, '');
+      if (digits.startsWith('01') && digits.length === 11) digits = '20' + digits.slice(1);
+      else if (digits.startsWith('00')) digits = digits.slice(2);
+      return digits.length >= 10 ? `• محادثة مباشرة مع العميل: https://wa.me/${digits}` : '';
+    })(),
     `• نوع التصميم / الخدمة: ${fields.service_type}`,
     `• الهوية البصرية: ${fields.brand_identity}`,
     fields.transfer_type ? `• نوع التحويل: ${fields.transfer_type}` : '',
@@ -237,6 +243,28 @@ async function handleOrderPost(request, env) {
   try {
     const formData = await request.formData();
     const channel = String(formData.get('channel') || 'whatsapp');
+    if (channel === 'subscribe') {
+      const subEmail = String(formData.get('subscriber_email') || '').trim();
+      if (!subEmail || !subEmail.includes('@')) {
+        return new Response(JSON.stringify({ ok: false, reason: 'invalid_email' }), {
+          status: 400, headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      const subFields = {
+        client_name: 'مشترك جديد بالبريد الإلكتروني',
+        brand_name: 'اشتراك نشرة الموقع',
+        client_wa: '-',
+        service_type: 'اشتراك بالإيميل',
+        brand_identity: '-',
+        transfer_type: '',
+        transfer_number: '',
+        ad_details: `البريد الإلكتروني للمشترك: ${subEmail}`,
+      };
+      let ok = false;
+      if (env.RESEND_API_KEY && env.OWNER_EMAIL) ok = await sendEmailWithResend(env, subFields, []);
+      if (!ok && env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) ok = await sendToTelegram(env, subFields, []);
+      return new Response(JSON.stringify({ ok }), { status: ok ? 200 : 501, headers: { 'Content-Type': 'application/json' } });
+    }
     const fields = {
       client_name: String(formData.get('client_name') || '').trim(),
       brand_name: String(formData.get('brand_name') || '').trim(),
@@ -247,6 +275,13 @@ async function handleOrderPost(request, env) {
       transfer_number: String(formData.get('transfer_number') || '').trim(),
       ad_details: String(formData.get('ad_details') || '').trim(),
     };
+
+    if (!fields.client_wa || fields.client_wa.replace(/\D/g, '').length < 9) {
+      return new Response(JSON.stringify({ ok: false, reason: 'missing_client_wa' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
 
     const files = [];
     for (const [, val] of formData.entries()) {
