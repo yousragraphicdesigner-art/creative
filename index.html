@@ -126,7 +126,7 @@
     }
   </style>
 </head>
-<body class="ambient-bg min-h-screen font-cairo pb-24 md:pb-12">
+<body class="ambient-bg min-h-screen font-cairo pb-12">
 
   <!-- Desktop Top Navigation -->
   <header class="sticky top-0 z-40 backdrop-blur-md bg-[#0E071B]/85 border-b border-brand-border/60">
@@ -150,6 +150,32 @@
         <button data-tab="terms" class="nav-btn px-3 py-2 rounded-xl text-xs lg:text-sm font-bold text-brand-muted border border-transparent hover:text-white transition">أساسيات العمل</button>
         <button data-tab="character-ads" class="nav-btn px-3 py-2 rounded-xl text-xs lg:text-sm font-bold text-brand-muted border border-transparent hover:text-white transition">إعلانات بشخصيتي</button>
         <button data-tab="contact" class="nav-btn px-3 py-2 rounded-xl text-xs lg:text-sm font-bold text-brand-muted border border-transparent hover:text-white transition">اطلب تصميمك</button>
+      </nav>
+
+      <!-- Mobile Menu Toggle (matches Desktop & Tablet style) -->
+      <button id="mobile-menu-toggle" type="button"
+              class="md:hidden inline-flex items-center justify-center w-10 h-10 rounded-xl bg-brand-card/90 border border-brand-border/80 text-white hover:border-brand-cyan/60 transition shrink-0"
+              aria-label="فتح القائمة" aria-expanded="false" aria-controls="mobile-menu-drawer">
+        <svg id="menu-icon-open" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/>
+        </svg>
+        <svg id="menu-icon-close" class="w-5 h-5 hidden" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+        </svg>
+      </button>
+    </div>
+
+    <!-- Mobile Dropdown Navigation (same clean text style as Desktop & Tablet) -->
+    <div id="mobile-menu-drawer" class="hidden md:hidden border-t border-brand-border/60 bg-[#0E071B]/95 backdrop-blur-xl px-4 py-3">
+      <nav class="grid grid-cols-2 gap-2" aria-label="تنقل الموبايل">
+        <button data-tab="home" class="nav-btn active px-3 py-2.5 rounded-xl text-sm font-bold text-brand-muted border border-transparent hover:text-white transition text-center">الرئيسية</button>
+        <button data-tab="cv" class="nav-btn px-3 py-2.5 rounded-xl text-sm font-bold text-brand-muted border border-transparent hover:text-white transition text-center">السيرة الذاتية</button>
+        <button data-tab="works" class="nav-btn px-3 py-2.5 rounded-xl text-sm font-bold text-brand-muted border border-transparent hover:text-white transition text-center">أعمالي</button>
+        <button data-tab="clients" class="nav-btn px-3 py-2.5 rounded-xl text-sm font-bold text-brand-muted border border-transparent hover:text-white transition text-center">عملائي الأعزاء</button>
+        <button data-tab="pricing" class="nav-btn px-3 py-2.5 rounded-xl text-sm font-bold text-brand-muted border border-transparent hover:text-white transition text-center">الأسعار</button>
+        <button data-tab="terms" class="nav-btn px-3 py-2.5 rounded-xl text-sm font-bold text-brand-muted border border-transparent hover:text-white transition text-center">أساسيات العمل</button>
+        <button data-tab="character-ads" class="nav-btn px-3 py-2.5 rounded-xl text-sm font-bold text-brand-muted border border-transparent hover:text-white transition text-center">إعلانات بشخصيتي</button>
+        <button data-tab="contact" class="nav-btn px-3 py-2.5 rounded-xl text-sm font-bold text-brand-muted border border-transparent hover:text-white transition text-center">اطلب تصميمك</button>
       </nav>
     </div>
   </header>
@@ -546,49 +572,7 @@
 
   </main>
 
-  <!-- Mobile Bottom Navigation -->
-  <nav class="md:hidden fixed bottom-0 inset-x-0 z-50 bg-[#120926]/95 backdrop-blur-lg border-t border-brand-border/80 px-2 py-2 flex items-center justify-around" aria-label="تنقل الموبايل">
-    <button data-tab="home" class="mobile-nav-btn active flex flex-col items-center gap-0.5 px-2 py-1 text-brand-muted text-[11px] font-bold">
-      <span class="text-lg leading-none">🏠</span>
-      <span>الرئيسية</span>
-      <span class="mob-dot w-1.5 h-1.5 rounded-full bg-brand-cyan"></span>
-    </button>
-    <button data-tab="cv" class="mobile-nav-btn flex flex-col items-center gap-0.5 px-2 py-1 text-brand-muted text-[11px] font-bold">
-      <span class="text-lg leading-none">📄</span>
-      <span>السيرة</span>
-      <span class="mob-dot w-1.5 h-1.5 rounded-full bg-brand-cyan"></span>
-    </button>
-    <button data-tab="works" class="mobile-nav-btn flex flex-col items-center gap-0.5 px-2 py-1 text-brand-muted text-[11px] font-bold">
-      <span class="text-lg leading-none">🎨</span>
-      <span>أعمالي</span>
-      <span class="mob-dot w-1.5 h-1.5 rounded-full bg-brand-cyan"></span>
-    </button>
-    <button data-tab="clients" class="mobile-nav-btn flex flex-col items-center gap-0.5 px-1.5 py-1 text-brand-muted text-[11px] font-bold">
-      <span class="text-lg leading-none">🤝</span>
-      <span>عملائي</span>
-      <span class="mob-dot w-1.5 h-1.5 rounded-full bg-brand-cyan"></span>
-    </button>
-    <button data-tab="pricing" class="mobile-nav-btn flex flex-col items-center gap-0.5 px-2 py-1 text-brand-muted text-[11px] font-bold">
-      <span class="text-lg leading-none">💎</span>
-      <span>الأسعار</span>
-      <span class="mob-dot w-1.5 h-1.5 rounded-full bg-brand-cyan"></span>
-    </button>
-    <button data-tab="terms" class="mobile-nav-btn flex flex-col items-center gap-0.5 px-1.5 py-1 text-brand-muted text-[11px] font-bold">
-      <span class="text-lg leading-none">📋</span>
-      <span>الشروط</span>
-      <span class="mob-dot w-1.5 h-1.5 rounded-full bg-brand-cyan"></span>
-    </button>
-    <button data-tab="character-ads" class="mobile-nav-btn flex flex-col items-center gap-0.5 px-1 py-1 text-brand-muted text-[10px] font-bold">
-      <span class="text-base leading-none">🎬</span>
-      <span>إعلانات</span>
-      <span class="mob-dot w-1.5 h-1.5 rounded-full bg-brand-cyan"></span>
-    </button>
-    <button data-tab="contact" class="mobile-nav-btn flex flex-col items-center gap-0.5 px-1 py-1 text-brand-muted text-[10px] font-bold">
-      <span class="text-base leading-none">📝</span>
-      <span>اطلب</span>
-      <span class="mob-dot w-1.5 h-1.5 rounded-full bg-brand-cyan"></span>
-    </button>
-  </nav>
+  
 
   <!-- In-page Toast Notification -->
   <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-[60] px-5 py-3 rounded-2xl bg-[#1F1240] border border-brand-cyan/60 text-white text-xs sm:text-sm font-bold shadow-2xl opacity-0 pointer-events-none transition-opacity duration-200 max-w-[90vw] text-center"></div>
@@ -2616,7 +2600,11 @@
         showToast('جارٍ إرسال الطلب والملفات المرفقة...');
         const apiRes = await submitOrderToCloudflare('whatsapp');
         if (apiRes.ok) {
-          showToast('تم إرسال طلبك والملفات المرفقة بنجاح! سيتم التواصل معك قريباً.');
+          if (apiRes.fileTotal > 0 && apiRes.filesSent < apiRes.fileTotal) {
+            showToast(`تم إرسال الطلب، ووصل ${apiRes.filesSent} من ${apiRes.fileTotal} مرفقات.`);
+          } else {
+            showToast('تم إرسال طلبك والملفات المرفقة بنجاح! سيتم التواصل معك قريباً.');
+          }
           return;
         }
         const msg = buildWhatsAppMessage();
@@ -2697,6 +2685,25 @@
     }
 
     document.addEventListener('DOMContentLoaded', initApp);
+
+    // Mobile top menu drawer toggle (matches desktop & tablet navigation)
+    (function setupMobileDrawer() {
+      const btn = document.getElementById('mobile-menu-toggle');
+      const drawer = document.getElementById('mobile-menu-drawer');
+      const iconOpen = document.getElementById('menu-icon-open');
+      const iconClose = document.getElementById('menu-icon-close');
+      if (!btn || !drawer) return;
+      function setOpen(open) {
+        drawer.classList.toggle('hidden', !open);
+        iconOpen?.classList.toggle('hidden', open);
+        iconClose?.classList.toggle('hidden', !open);
+        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      }
+      btn.addEventListener('click', () => setOpen(drawer.classList.contains('hidden')));
+      drawer.querySelectorAll('[data-tab]').forEach((tabBtn) => {
+        tabBtn.addEventListener('click', () => setOpen(false));
+      });
+    })();
   </script>
 </body>
 </html>

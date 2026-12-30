@@ -16,6 +16,28 @@ function toBase64(arrayBuffer) {
   return btoa(binary);
 }
 
+function inferMimeType(file) {
+  const raw = String(file.type || '').toLowerCase().trim();
+  if (raw && raw !== 'application/octet-stream') return raw;
+  const name = String(file.name || '').toLowerCase();
+  if (name.endsWith('.jpg') || name.endsWith('.jpeg')) return 'image/jpeg';
+  if (name.endsWith('.png')) return 'image/png';
+  if (name.endsWith('.pdf')) return 'application/pdf';
+  if (name.endsWith('.webp')) return 'image/webp';
+  if (name.endsWith('.heic')) return 'image/heic';
+  if (name.endsWith('.heif')) return 'image/heif';
+  if (name.endsWith('.gif')) return 'image/gif';
+  if (name.endsWith('.txt')) return 'text/plain';
+  if (name.endsWith('.doc')) return 'application/msword';
+  if (name.endsWith('.docx')) return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  if (name.endsWith('.xls')) return 'application/vnd.ms-excel';
+  if (name.endsWith('.xlsx')) return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  if (name.endsWith('.ppt')) return 'application/vnd.ms-powerpoint';
+  if (name.endsWith('.pptx')) return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+  if (name.endsWith('.zip')) return 'application/zip';
+  return 'application/octet-stream';
+}
+
 function formatOrderText(fields) {
   return [
     `طلب تصميم جديد من الموقع`,
@@ -32,22 +54,30 @@ function formatOrderText(fields) {
   ].filter(Boolean).join('\n');
 }
 
-async function waUploadMedia(phoneNumberId, token, file) {
+async function waUploadMedia(phoneNumberId, token, file, mime) {
   const name = file.name || 'attachment';
-  const mime = file.type || 'application/octet-stream';
+  const buf = await file.arrayBuffer();
+  const blob = new Blob([buf], { type: mime });
   const fd = new FormData();
   fd.append('messaging_product', 'whatsapp');
   fd.append('type', mime);
-  fd.append('file', file, name);
+  fd.append('file', blob, name);
 
   const res = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${phoneNumberId}/media`, {
     method: 'POST',
     headers: { 'Authorization': `Bearer ${token}` },
     body: fd,
   });
-  if (!res.ok) return null;
-  const data = await res.json();
-  return data.id || null;
+  const text = await res.text();
+  if (!res.ok) {
+    return { id: null, error: `upload_http_${res.status}: ${text.slice(0, 180)}` };
+  }
+  try {
+    const data = JSON.parse(text);
+    return { id: data.id || null, error: data.id ? null : 'missing_media_id' };
+  } catch {
+    return { id: null, error: 'invalid_json_upload' };
+  }
 }
 
 async function waSendText(phoneNumberId, token, to, text) {
@@ -67,13 +97,14 @@ async function waSendText(phoneNumberId, token, to, text) {
   return res.ok;
 }
 
-async function waSendMedia(phoneNumberId, token, to, mediaId, file, caption) {
+async function waSendMedia(phoneNumberId, token, to, mediaId, file, mime, caption) {
   const name = file.name || 'attachment';
-  const mime = (file.type || '').toLowerCase();
-  const isImage = mime.startsWith('image/') && !name.toLowerCase().endsWith('.pdf');
-  const type = isImage ? 'image' : 'document';
+  // WhatsApp Cloud API strictly supports JPEG/PNG as type='image';
+  // send PDFs, HEIC, WebP, Office files, etc. as type='document' so Meta accepts them cleanly.
+  const isNativeWaImage = mime === 'image/jpeg' || mime === 'image/png';
+  const type = isNativeWaImage ? 'image' : 'document';
 
-  const mediaPayload = isImage
+  const mediaPayload = isNativeWaImage
     ? { id: mediaId, caption }
     : { id: mediaId, filename: name, caption };
 
@@ -90,28 +121,44 @@ async function waSendMedia(phoneNumberId, token, to, mediaId, file, caption) {
       [type]: mediaPayload,
     }),
   });
-  return res.ok;
+  const body = await res.text();
+  return { ok: res.ok, error: res.ok ? null : `send_http_${res.status}: ${body.slice(0, 180)}` };
 }
 
 async function sendToWhatsApp(env, fields, files) {
-  if (!env.WHATSAPP_TOKEN || !env.WHATSAPP_PHONE_NUMBER_ID || !env.OWNER_WHATSAPP) return false;
+  if (!env.WHATSAPP_TOKEN || !env.WHATSAPP_PHONE_NUMBER_ID || !env.OWNER_WHATSAPP) {
+    return { ok: false, filesSent: 0, fileErrors: [] };
+  }
   const token = env.WHATSAPP_TOKEN;
   const phoneId = env.WHATSAPP_PHONE_NUMBER_ID;
   const to = String(env.OWNER_WHATSAPP).replace(/\D/g, '');
-  if (!to) return false;
+  if (!to) return { ok: false, filesSent: 0, fileErrors: [] };
 
   const text = formatOrderText(fields);
   let ok = await waSendText(phoneId, token, to, text);
+  let filesSent = 0;
+  const fileErrors = [];
 
   for (const file of files) {
-    const mediaId = await waUploadMedia(phoneId, token, file);
-    if (!mediaId) continue;
+    const mime = inferMimeType(file);
+    // WhatsApp Cloud API accepts document/image media cleanly when uploaded with proper MIME.
+    const up = await waUploadMedia(phoneId, token, file, mime);
+    if (!up.id) {
+      // Retry upload once as application/pdf? No — report exact error so we know immediately.
+      fileErrors.push(`${file.name || 'file'} (${mime}): ${up.error}`);
+      continue;
+    }
     const caption = `مرفق طلب: ${fields.brand_name || fields.client_name} (${file.name || 'ملف'})`;
-    const mediaOk = await waSendMedia(phoneId, token, to, mediaId, file, caption);
-    if (mediaOk) ok = true;
+    const sent = await waSendMedia(phoneId, token, to, up.id, file, mime, caption);
+    if (sent.ok) {
+      ok = true;
+      filesSent += 1;
+    } else {
+      fileErrors.push(`${file.name || 'file'} (${mime}): ${sent.error}`);
+    }
   }
 
-  return ok;
+  return { ok, filesSent, fileErrors };
 }
 
 async function sendEmailWithResend(env, fields, files) {
@@ -160,15 +207,17 @@ async function sendToTelegram(env, fields, files) {
   let ok = msgRes.ok;
 
   for (const file of files) {
-    const mime = (file.type || '').toLowerCase();
+    const mime = inferMimeType(file);
     const name = file.name || 'file';
-    const isImage = mime.startsWith('image/') && !name.toLowerCase().endsWith('.pdf');
+    const isImage = (mime === 'image/jpeg' || mime === 'image/png') && !name.toLowerCase().endsWith('.pdf');
     const endpoint = isImage ? 'sendPhoto' : 'sendDocument';
     const fieldName = isImage ? 'photo' : 'document';
 
+    const buf = await file.arrayBuffer();
+    const blob = new Blob([buf], { type: mime });
     const fd = new FormData();
     fd.append('chat_id', chatId);
-    fd.append(fieldName, file, name);
+    fd.append(fieldName, blob, name);
     fd.append('caption', `مرفق طلب: ${fields.brand_name || fields.client_name} (${name})`);
 
     const fRes = await fetch(`https://api.telegram.org/bot${token}/${endpoint}`, {
@@ -207,23 +256,28 @@ async function handleOrderPost(request, env) {
     const canTelegram = Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID);
     const canEmail = Boolean(env.RESEND_API_KEY && env.OWNER_EMAIL);
     let sent = false;
+    let extra = {};
 
     if (channel === 'email') {
       if (canEmail) sent = await sendEmailWithResend(env, fields, files);
     } else if (channel === 'telegram') {
       if (canTelegram) sent = await sendToTelegram(env, fields, files);
     } else {
-      if (canWhatsApp) sent = await sendToWhatsApp(env, fields, files);
+      if (canWhatsApp) {
+        const waRes = await sendToWhatsApp(env, fields, files);
+        sent = waRes.ok;
+        extra = { filesSent: waRes.filesSent, fileTotal: files.length, fileErrors: waRes.fileErrors };
+      }
     }
 
     if (!sent) {
-      return new Response(JSON.stringify({ ok: false, reason: 'not_configured' }), {
+      return new Response(JSON.stringify({ ok: false, reason: 'not_configured', ...extra }), {
         status: 501,
         headers: { 'Content-Type': 'application/json' },
       });
     }
 
-    return new Response(JSON.stringify({ ok: true }), {
+    return new Response(JSON.stringify({ ok: true, ...extra }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
     });
