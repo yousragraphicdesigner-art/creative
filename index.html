@@ -2241,11 +2241,11 @@
       }
       try {
         const res = await fetch('/api/order', { method: 'POST', body: fd });
-        if (res.ok) {
-          const data = await res.json().catch(() => ({ ok: true }));
-          if (data && data.ok) return { ok: true, data };
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data && data.ok) {
+          return { ok: true, data };
         }
-        return { ok: false, fallback: true };
+        return { ok: false, status: res.status, data, fallback: true };
       } catch (err) {
         return { ok: false, fallback: true };
       }
@@ -2600,11 +2600,18 @@
         showToast('جارٍ إرسال الطلب والملفات المرفقة...');
         const apiRes = await submitOrderToCloudflare('whatsapp');
         if (apiRes.ok) {
-          if (apiRes.fileTotal > 0 && apiRes.filesSent < apiRes.fileTotal) {
-            showToast(`تم إرسال الطلب، ووصل ${apiRes.filesSent} من ${apiRes.fileTotal} مرفقات.`);
+          const ft = apiRes.data?.fileTotal || 0;
+          const fs = apiRes.data?.filesSent || 0;
+          if (ft > 0 && fs < ft) {
+            showToast(`تم إرسال الطلب، ووصل ${fs} من ${ft} مرفقات.`);
           } else {
             showToast('تم إرسال طلبك والملفات المرفقة بنجاح! سيتم التواصل معك قريباً.');
           }
+          return;
+        }
+        if (apiRes.data?.reason === 'meta_error') {
+          const errDetail = apiRes.data.textError || (apiRes.data.fileErrors || []).join(' | ') || 'Meta API rejected request';
+          showToast('خطأ من Meta WhatsApp API: ' + errDetail);
           return;
         }
         const msg = buildWhatsAppMessage();

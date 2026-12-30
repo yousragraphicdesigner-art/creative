@@ -94,7 +94,8 @@ async function waSendText(phoneNumberId, token, to, text) {
       text: { body: text },
     }),
   });
-  return res.ok;
+  const body = await res.text();
+  return { ok: res.ok, error: res.ok ? null : `HTTP ${res.status}: ${body.slice(0, 260)}` };
 }
 
 async function waSendMedia(phoneNumberId, token, to, mediaId, file, mime, caption) {
@@ -135,7 +136,9 @@ async function sendToWhatsApp(env, fields, files) {
   if (!to) return { ok: false, filesSent: 0, fileErrors: [] };
 
   const text = formatOrderText(fields);
-  let ok = await waSendText(phoneId, token, to, text);
+  const txtRes = await waSendText(phoneId, token, to, text);
+  let ok = txtRes.ok;
+  const textError = txtRes.error;
   let filesSent = 0;
   const fileErrors = [];
 
@@ -158,7 +161,7 @@ async function sendToWhatsApp(env, fields, files) {
     }
   }
 
-  return { ok, filesSent, fileErrors };
+  return { ok, textError, filesSent, fileErrors };
 }
 
 async function sendEmailWithResend(env, fields, files) {
@@ -266,13 +269,14 @@ async function handleOrderPost(request, env) {
       if (canWhatsApp) {
         const waRes = await sendToWhatsApp(env, fields, files);
         sent = waRes.ok;
-        extra = { filesSent: waRes.filesSent, fileTotal: files.length, fileErrors: waRes.fileErrors };
+        extra = { textError: waRes.textError, filesSent: waRes.filesSent, fileTotal: files.length, fileErrors: waRes.fileErrors };
       }
     }
 
     if (!sent) {
-      return new Response(JSON.stringify({ ok: false, reason: 'not_configured', ...extra }), {
-        status: 501,
+      const reason = (channel === 'whatsapp' && canWhatsApp) ? 'meta_error' : 'not_configured';
+      return new Response(JSON.stringify({ ok: false, reason, ...extra }), {
+        status: reason === 'meta_error' ? 502 : 501,
         headers: { 'Content-Type': 'application/json' },
       });
     }
@@ -292,6 +296,18 @@ async function handleOrderPost(request, env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === '/api/order' && request.method === 'GET') {
+      return new Response(JSON.stringify({
+        ok: true,
+        whatsappConfigured: Boolean(env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID && env.OWNER_WHATSAPP),
+        hasToken: Boolean(env.WHATSAPP_TOKEN),
+        hasPhoneId: Boolean(env.WHATSAPP_PHONE_NUMBER_ID),
+        hasOwnerWa: Boolean(env.OWNER_WHATSAPP),
+        hasEmail: Boolean(env.RESEND_API_KEY && env.OWNER_EMAIL),
+        hasTelegram: Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID),
+        graphVersion: GRAPH_VERSION,
+      }), { headers: { 'Content-Type': 'application/json' } });
+    }
     if (url.pathname === '/api/order' && request.method === 'POST') {
       return handleOrderPost(request, env);
     }
