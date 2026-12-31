@@ -243,6 +243,87 @@ async function handleOrderPost(request, env) {
   try {
     const formData = await request.formData();
     const channel = String(formData.get('channel') || 'whatsapp');
+    if (channel === 'terms_response') {
+      const tName = String(formData.get('client_name') || '').trim() || 'عميل';
+      const tEmail = String(formData.get('subscriber_email') || '').trim();
+      const tPhone = String(formData.get('client_wa') || '').trim() || '-';
+      const tDecision = String(formData.get('ad_details') || '').trim() || 'غير محدد';
+      if (!tEmail || !tEmail.includes('@')) {
+        return new Response(JSON.stringify({ ok: false, reason: 'invalid_email' }), {
+          status: 400, headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      const taFields = {
+        client_name: tName,
+        brand_name: 'الشروط والأحكام',
+        client_wa: tPhone,
+        service_type: `رد على الشروط والأحكام: ${tDecision}`,
+        brand_identity: tDecision,
+        transfer_type: '',
+        transfer_number: '',
+        ad_details: `الاسم: ${tName}\nالبريد الإلكتروني: ${tEmail}\nرقم التليفون: ${tPhone}\nالقرار: ${tDecision}\nالتاريخ: ${new Date().toISOString()}`,
+      };
+      let ok = false;
+      if (env.RESEND_API_KEY && env.OWNER_EMAIL) ok = await sendEmailWithResend(env, taFields, []);
+      if (!ok && env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) ok = await sendToTelegram(env, taFields, []);
+      return new Response(JSON.stringify({ ok }), { status: ok ? 200 : 501, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (channel === 'quick_email') {
+      const qName = String(formData.get('client_name') || '').trim() || 'زائر';
+      const qEmail = String(formData.get('subscriber_email') || '').trim();
+      const qMsg = String(formData.get('ad_details') || '').trim();
+      if (!qEmail || !qEmail.includes('@')) {
+        return new Response(JSON.stringify({ ok: false, reason: 'invalid_email' }), {
+          status: 400, headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      const qeFields = {
+        client_name: qName,
+        brand_name: 'رسالة سريعة من الموقع',
+        client_wa: '-',
+        service_type: 'تواصل مباشر عبر الإيميل',
+        brand_identity: '-',
+        transfer_type: '',
+        transfer_number: '',
+        ad_details: `الاسم: ${qName}\nالبريد الإلكتروني: ${qEmail}\nالرسالة:\n${qMsg}`,
+      };
+      let ok = false;
+      if (env.RESEND_API_KEY && env.OWNER_EMAIL) ok = await sendEmailWithResend(env, qeFields, []);
+      if (!ok && env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) ok = await sendToTelegram(env, qeFields, []);
+      return new Response(JSON.stringify({ ok }), { status: ok ? 200 : 501, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (channel === 'student_work') {
+      const sName = String(formData.get('client_name') || '').trim() || 'طالب';
+      const sPhone = String(formData.get('client_wa') || '').trim() || '-';
+      const sEmail = String(formData.get('subscriber_email') || '').trim();
+      const sCourse = String(formData.get('brand_name') || '').trim() || 'كورسات الجرافيك و AI';
+      const sNotes = String(formData.get('ad_details') || '').trim();
+      if (!sEmail || !sEmail.includes('@')) {
+        return new Response(JSON.stringify({ ok: false, reason: 'invalid_email' }), {
+          status: 400, headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      const files = [];
+      for (const [, val] of formData.entries()) {
+        if (val && typeof val === 'object' && typeof val.arrayBuffer === 'function' && val.size > 0) {
+          files.push(val);
+        }
+      }
+      const swFields = {
+        client_name: sName,
+        brand_name: sCourse,
+        client_wa: sPhone,
+        service_type: 'تطبيق طالب جديد (كورسات الجرافيك و AI)',
+        brand_identity: sCourse,
+        transfer_type: '',
+        transfer_number: '',
+        ad_details: `اسم الطالب: ${sName}\nالبريد الإلكتروني: ${sEmail}\nرقم التليفون: ${sPhone}\nالكورس/الدرس: ${sCourse}${sNotes ? `\nملاحظات/رابط: ${sNotes}` : ''}`,
+      };
+      let ok = false;
+      if (env.RESEND_API_KEY && env.OWNER_EMAIL) ok = await sendEmailWithResend(env, swFields, files);
+      if (!ok && env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) ok = await sendToTelegram(env, swFields, files);
+      return new Response(JSON.stringify({ ok, filesCount: files.length }), { status: ok ? 200 : 501, headers: { 'Content-Type': 'application/json' } });
+    }
     if (channel === 'course_interest') {
       const subEmail = String(formData.get('subscriber_email') || '').trim();
       const subName = String(formData.get('client_name') || '').trim() || 'مهتم بالكورس';
@@ -407,7 +488,31 @@ export default {
             }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
           } catch (_) {}
         }
-        return new Response(JSON.stringify({ ok: true, rating: r }), {
+        const RATE_LABELS = {
+          1: '😢 1/5 — زعلان',
+          2: '🙁 2/5 — مش عاجبني أوي',
+          3: '😐 3/5 — عادي',
+          4: '🙂 4/5 — جميل',
+          5: '😍 5/5 — فرحان جداً!',
+        };
+        const rateFields = {
+          client_name: 'زائر للموقع',
+          brand_name: 'تقييم الموقع بالوجوه',
+          client_wa: '-',
+          service_type: 'تقييم جديد للموقع',
+          brand_identity: '-',
+          transfer_type: '',
+          transfer_number: '',
+          ad_details: `التقييم المُرسَل: ${RATE_LABELS[r] || r + '/5'}\nالتاريخ: ${new Date().toISOString()}`,
+        };
+        let mailed = false;
+        if (env.RESEND_API_KEY && env.OWNER_EMAIL) {
+          mailed = await sendEmailWithResend(env, rateFields, []);
+        }
+        if (!mailed && env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) {
+          mailed = await sendToTelegram(env, rateFields, []);
+        }
+        return new Response(JSON.stringify({ ok: true, rating: r, notified: mailed }), {
           headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
         });
       } catch (_) {
