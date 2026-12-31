@@ -2963,7 +2963,7 @@
       const fileNames = Array.from(filesInput.files || []).map(f => f.name);
       const proofNames = Array.from(proofInput?.files || []).map(f => f.name);
 
-      let msg = `مرحباً يسرى 👋\nطلب تصميم جديد من الأبلكيشن:\n\n`;
+      let msg = `مرحباً يسرى 👋\nطلب تصميم جديد من الموقع:\n\n`;
       msg += `• الاسم: ${name}\n`;
       msg += `• اسم البراند: ${brand}\n`;
       if (clientWa) msg += `• رقم واتساب العميل: ${clientWa}\n`;
@@ -2979,6 +2979,53 @@
         msg += `• يوجد (${fileNames.length}) صورة/ملف مرجعي مرفق للطلب.\n`;
       }
       return msg;
+    }
+
+    let __toastTimer = null;
+    function showToast(message) {
+      const el = document.getElementById('toast');
+      if (!el) return;
+      el.textContent = String(message || '');
+      el.classList.remove('opacity-0', 'pointer-events-none');
+      el.classList.add('opacity-100');
+      if (__toastTimer) clearTimeout(__toastTimer);
+      __toastTimer = setTimeout(() => {
+        el.classList.remove('opacity-100');
+        el.classList.add('opacity-0', 'pointer-events-none');
+      }, 4200);
+    }
+
+    async function submitOrderToCloudflare(channel) {
+      if (!/^https?:$/.test(window.location.protocol)) {
+        return { ok: false, status: 0, data: { reason: 'preview_mode' } };
+      }
+      const fd = new FormData();
+      fd.append('channel', channel || 'whatsapp');
+      fd.append('client_name', (document.getElementById('client-name')?.value || '').trim());
+      fd.append('brand_name', (document.getElementById('brand-name')?.value || '').trim());
+      fd.append('client_wa', (document.getElementById('client-wa')?.value || '').trim());
+      fd.append('service_type', (document.getElementById('service-type')?.value || '').trim());
+      fd.append('brand_identity', (document.getElementById('brand-identity')?.value || '').trim());
+      fd.append('transfer_type', (document.getElementById('transfer-type')?.value || '').trim());
+      fd.append('transfer_number', (document.getElementById('transfer-number')?.value || '').trim());
+      fd.append('ad_details', (document.getElementById('ad-details')?.value || '').trim());
+
+      const refFiles = document.getElementById('ref-files')?.files || [];
+      for (const f of refFiles) {
+        if (f && f.size > 0) fd.append('files', f, f.name);
+      }
+      const proofFiles = document.getElementById('payment-proof')?.files || [];
+      for (const f of proofFiles) {
+        if (f && f.size > 0) fd.append('payment_proof', f, f.name);
+      }
+
+      try {
+        const res = await fetch('/api/order', { method: 'POST', body: fd });
+        const data = await res.json().catch(() => ({}));
+        return { ok: Boolean(res.ok && data && data.ok), status: res.status, data };
+      } catch (err) {
+        return { ok: false, status: 0, data: { reason: 'network_error', error: String(err) } };
+      }
     }
 
     function initApp() {
