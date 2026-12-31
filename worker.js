@@ -347,6 +347,12 @@ export default {
       return handleOrderPost(request, env);
     }
     if (env.ASSETS) {
+      const spaRoutes = new Set(['/home', '/cv', '/works', '/clients', '/pricing', '/terms', '/character-ads', '/contact']);
+      const cleanPath = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, '').toLowerCase() : url.pathname;
+      if (spaRoutes.has(cleanPath)) {
+        const indexUrl = new URL('/index.html', url.origin);
+        return env.ASSETS.fetch(new Request(indexUrl.toString(), request));
+      }
       return env.ASSETS.fetch(request);
     }
     return new Response('Not Found', { status: 404 });

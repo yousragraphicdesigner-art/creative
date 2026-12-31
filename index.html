@@ -2745,7 +2745,28 @@
       </div>`;
     }
 
-    function switchTab(tabName) {
+    const TAB_SLUGS = {
+      'home': 'الرئيسية',
+      'cv': 'السيرة الذاتية',
+      'works': 'أعمالي الفنية',
+      'clients': 'عملائي الأعزاء',
+      'pricing': 'الأسعار والباقات',
+      'terms': 'أساسيات العمل',
+      'character-ads': 'إعلانات بشخصيتي الكرتونية',
+      'contact': 'اطلب تصميمك'
+    };
+    const BASE_PAGE_TITLE = 'يسرى أبو السعود — Yousra Graphic Designer';
+
+    function getInitialTabFromUrl() {
+      const hash = (window.location.hash || '').replace(/^#\/?/, '').trim().toLowerCase();
+      if (hash && TAB_SLUGS[hash]) return hash;
+      const seg = (window.location.pathname || '/').replace(/^\/|\/$/g, '').split('/').pop().toLowerCase();
+      if (seg && TAB_SLUGS[seg]) return seg;
+      return 'home';
+    }
+
+    function switchTab(tabName, updateHistory = true) {
+      if (!TAB_SLUGS[tabName]) tabName = 'home';
       document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
       const target = document.getElementById('tab-' + tabName);
       if (target) target.classList.add('active');
@@ -2753,6 +2774,25 @@
       document.querySelectorAll('[data-tab]').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.tab === tabName);
       });
+
+      document.title = tabName === 'home' ? BASE_PAGE_TITLE : `${TAB_SLUGS[tabName]} | ${BASE_PAGE_TITLE}`;
+
+      if (updateHistory) {
+        try {
+          if (/^https?:$/.test(window.location.protocol)) {
+            const newPath = '/' + tabName;
+            if (window.location.pathname !== newPath) {
+              window.history.pushState({ tab: tabName }, '', newPath);
+            }
+          } else {
+            if (window.location.hash !== '#' + tabName) {
+              window.location.hash = '#' + tabName;
+            }
+          }
+        } catch (_) {
+          try { window.location.hash = '#' + tabName; } catch (__) {}
+        }
+      }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
@@ -3035,6 +3075,14 @@
       renderTerms();
       renderWorks();
       renderPricing();
+      switchTab(getInitialTabFromUrl(), false);
+      window.addEventListener('popstate', (ev) => {
+        const t = (ev.state && ev.state.tab) ? ev.state.tab : getInitialTabFromUrl();
+        switchTab(t, false);
+      });
+      window.addEventListener('hashchange', () => {
+        switchTab(getInitialTabFromUrl(), false);
+      });
 
       const clientsSearch = document.getElementById('clients-search');
       if (clientsSearch) {
