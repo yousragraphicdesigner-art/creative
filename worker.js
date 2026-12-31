@@ -243,6 +243,29 @@ async function handleOrderPost(request, env) {
   try {
     const formData = await request.formData();
     const channel = String(formData.get('channel') || 'whatsapp');
+    if (channel === 'course_interest') {
+      const subEmail = String(formData.get('subscriber_email') || '').trim();
+      const subName = String(formData.get('client_name') || '').trim() || 'مهتم بالكورس';
+      if (!subEmail || !subEmail.includes('@')) {
+        return new Response(JSON.stringify({ ok: false, reason: 'invalid_email' }), {
+          status: 400, headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      const ciFields = {
+        client_name: subName,
+        brand_name: 'كورسات الجرافيك و AI',
+        client_wa: '-',
+        service_type: 'تسجيل اهتمام بكورسات الجرافيك و AI',
+        brand_identity: '-',
+        transfer_type: '',
+        transfer_number: '',
+        ad_details: `الاسم: ${subName}\nالبريد الإلكتروني: ${subEmail}\nالمصدر: صفحة كورسات الجرافيك و AI`,
+      };
+      let ok = false;
+      if (env.RESEND_API_KEY && env.OWNER_EMAIL) ok = await sendEmailWithResend(env, ciFields, []);
+      if (!ok && env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) ok = await sendToTelegram(env, ciFields, []);
+      return new Response(JSON.stringify({ ok }), { status: ok ? 200 : 501, headers: { 'Content-Type': 'application/json' } });
+    }
     if (channel === 'subscribe') {
       const subEmail = String(formData.get('subscriber_email') || '').trim();
       if (!subEmail || !subEmail.includes('@')) {
@@ -346,8 +369,55 @@ export default {
     if (url.pathname === '/api/order' && request.method === 'POST') {
       return handleOrderPost(request, env);
     }
+    if (url.pathname === '/api/visit' && request.method === 'POST') {
+      const BASE = 1000;
+      let count = BASE + 1;
+      if (env.SITE_STATS && typeof env.SITE_STATS.get === 'function') {
+        try {
+          const cur = parseInt((await env.SITE_STATS.get('visits')) || '', 10);
+          count = (Number.isFinite(cur) && cur >= BASE ? cur : BASE) + 1;
+          await env.SITE_STATS.put('visits', String(count));
+        } catch (_) {}
+      }
+      return new Response(JSON.stringify({ ok: true, count }), {
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      });
+    }
+    if (url.pathname === '/api/rate' && request.method === 'POST') {
+      try {
+        const body = await request.json();
+        const r = Number(body?.rating);
+        if (!Number.isInteger(r) || r < 1 || r > 5) {
+          return new Response(JSON.stringify({ ok: false, error: 'Invalid rating' }), {
+            status: 400, headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (env.SITE_STATS && typeof env.SITE_STATS.get === 'function') {
+          try {
+            const raw = await env.SITE_STATS.get('ratings');
+            const stats = raw ? JSON.parse(raw) : { total: 0, sum: 0 };
+            stats.total = (Number(stats.total) || 0) + 1;
+            stats.sum = (Number(stats.sum) || 0) + r;
+            await env.SITE_STATS.put('ratings', JSON.stringify(stats));
+            return new Response(JSON.stringify({
+              ok: true,
+              rating: r,
+              total: stats.total,
+              average: Number((stats.sum / stats.total).toFixed(2)),
+            }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+          } catch (_) {}
+        }
+        return new Response(JSON.stringify({ ok: true, rating: r }), {
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+        });
+      } catch (_) {
+        return new Response(JSON.stringify({ ok: false }), {
+          status: 400, headers: { 'Content-Type': 'application/json' },
+        });
+      }
+    }
     if (env.ASSETS) {
-      const spaRoutes = new Set(['/home', '/cv', '/works', '/clients', '/pricing', '/terms', '/character-ads', '/contact']);
+      const spaRoutes = new Set(['/home', '/cv', '/works', '/clients', '/pricing', '/terms', '/character-ads', '/courses-graphic-and-ai', '/contact']);
       const cleanPath = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, '').toLowerCase() : url.pathname;
       if (spaRoutes.has(cleanPath)) {
         const indexUrl = new URL('/index.html', url.origin);
