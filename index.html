@@ -1582,7 +1582,7 @@
         <path stroke-linecap="round" stroke-linejoin="round" d="M2.5 12s3.5-7 9.5-7 9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7z"/>
         <circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/>
       </svg>
-      <span id="viewer-count-num" class="viewer-float-num">1001</span>
+      <span id="viewer-count-num" class="viewer-float-num">...</span>
     </div>
     <span class="viewer-float-label">زائر</span>
   </div>
@@ -4115,30 +4115,40 @@
       const RATE_KEY = 'yousra_site_rating_v1';
       const elNum = document.getElementById('viewer-count-num');
 
-      // Immediate local increment so 0 never appears even for a millisecond
-      let localCount = BASE;
+      // Never flash 1001: show last known cached count if present, otherwise "..." until live KV responds
+      let cachedCount = 0;
       try {
         const saved = parseInt(localStorage.getItem(COUNT_KEY) || '', 10);
-        localCount = Number.isFinite(saved) && saved >= BASE ? saved : BASE;
-        localCount += 1;
-        localStorage.setItem(COUNT_KEY, String(localCount));
-      } catch (_) {
-        localCount = BASE + 1;
-      }
-      if (elNum) elNum.textContent = String(localCount);
+        if (Number.isFinite(saved) && saved > BASE) cachedCount = saved;
+      } catch (_) {}
 
-      // Sync with Cloudflare Worker /api/visit when hosted on http(s)
-      if (/^https?:$/.test(window.location.protocol)) {
+      const isHttp = /^https?:$/.test(window.location.protocol);
+      if (elNum) {
+        elNum.textContent = cachedCount > BASE ? String(cachedCount) : '...';
+      }
+
+      if (isHttp) {
         fetch('/api/visit', { method: 'POST', headers: { 'Content-Type': 'application/json' } })
           .then(r => r.ok ? r.json() : null)
           .then(data => {
             if (data && typeof data.count === 'number' && data.count > BASE) {
-              const next = data.persistent ? data.count : Math.max(data.count, localCount);
+              const next = data.persistent ? data.count : Math.max(data.count, cachedCount ? cachedCount + 1 : data.count);
               if (elNum) elNum.textContent = String(next);
               try { localStorage.setItem(COUNT_KEY, String(next)); } catch (_) {}
+            } else if (elNum && elNum.textContent === '...') {
+              const fallback = cachedCount > BASE ? cachedCount + 1 : BASE + 1;
+              elNum.textContent = String(fallback);
             }
           })
-          .catch(() => {});
+          .catch(() => {
+            if (elNum && elNum.textContent === '...') {
+              elNum.textContent = String(cachedCount > BASE ? cachedCount + 1 : BASE + 1);
+            }
+          });
+      } else {
+        const localNext = cachedCount > BASE ? cachedCount + 1 : BASE + 1;
+        if (elNum) elNum.textContent = String(localNext);
+        try { localStorage.setItem(COUNT_KEY, String(localNext)); } catch (_) {}
       }
 
       // 5-Face Rating Widget
