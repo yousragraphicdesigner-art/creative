@@ -444,23 +444,31 @@ export default {
         hasOwnerWa: Boolean(env.OWNER_WHATSAPP),
         hasEmail: Boolean(env.RESEND_API_KEY && env.OWNER_EMAIL),
         hasTelegram: Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID),
+        hasKV: Boolean(env.SITE_STATS && typeof env.SITE_STATS.get === 'function'),
         graphVersion: GRAPH_VERSION,
       }), { headers: { 'Content-Type': 'application/json' } });
     }
     if (url.pathname === '/api/order' && request.method === 'POST') {
       return handleOrderPost(request, env);
     }
-    if (url.pathname === '/api/visit' && request.method === 'POST') {
+    if (url.pathname === '/api/visit' && (request.method === 'POST' || request.method === 'GET')) {
       const BASE = 1000;
       let count = BASE + 1;
+      let persistent = false;
       if (env.SITE_STATS && typeof env.SITE_STATS.get === 'function') {
         try {
           const cur = parseInt((await env.SITE_STATS.get('visits')) || '', 10);
-          count = (Number.isFinite(cur) && cur >= BASE ? cur : BASE) + 1;
-          await env.SITE_STATS.put('visits', String(count));
+          const safeCur = Number.isFinite(cur) && cur >= BASE ? cur : BASE;
+          if (request.method === 'POST') {
+            count = safeCur + 1;
+            await env.SITE_STATS.put('visits', String(count));
+          } else {
+            count = safeCur > BASE ? safeCur : BASE + 1;
+          }
+          persistent = true;
         } catch (_) {}
       }
-      return new Response(JSON.stringify({ ok: true, count }), {
+      return new Response(JSON.stringify({ ok: true, count, persistent }), {
         headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
       });
     }
@@ -473,6 +481,7 @@ export default {
             status: 400, headers: { 'Content-Type': 'application/json' },
           });
         }
+        let ratingStats = null;
         if (env.SITE_STATS && typeof env.SITE_STATS.get === 'function') {
           try {
             const raw = await env.SITE_STATS.get('ratings');
@@ -480,12 +489,10 @@ export default {
             stats.total = (Number(stats.total) || 0) + 1;
             stats.sum = (Number(stats.sum) || 0) + r;
             await env.SITE_STATS.put('ratings', JSON.stringify(stats));
-            return new Response(JSON.stringify({
-              ok: true,
-              rating: r,
+            ratingStats = {
               total: stats.total,
               average: Number((stats.sum / stats.total).toFixed(2)),
-            }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+            };
           } catch (_) {}
         }
         const RATE_LABELS = {
@@ -512,7 +519,7 @@ export default {
         if (!mailed && env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) {
           mailed = await sendToTelegram(env, rateFields, []);
         }
-        return new Response(JSON.stringify({ ok: true, rating: r, notified: mailed }), {
+        return new Response(JSON.stringify({ ok: true, rating: r, notified: mailed, ...(ratingStats || {}) }), {
           headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
         });
       } catch (_) {

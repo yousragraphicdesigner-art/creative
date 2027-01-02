@@ -6,13 +6,3 @@ compatibility_date = "2026-01-01"
 directory = "."
 binding = "ASSETS"
 run_worker_first = ["/api/*"]
-{
-  // ...
-  "kv_namespaces": [
-    {
-      "binding": "SITE_STATS",
-      "id": "972cc6bd6b934bf0b98198d34e3e739f"
-    }
-  ],
-  // ...
-}

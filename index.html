@@ -1130,11 +1130,33 @@
                 <input id="transfer-number" type="text" placeholder="رقم المحول منه أو رقم العملية" dir="ltr"
                        class="w-full rounded-xl bg-[#110A22] border border-brand-border px-4 py-3 text-sm text-white placeholder-white/30 text-right" />
               </div>
-              <div>
+              <div id="payment-proof-wrap">
                 <label class="block text-xs font-bold text-brand-muted mb-1.5" for="payment-proof">رفع سكرين شوت التحويل / إيصال PDF</label>
                 <input id="payment-proof" type="file" accept="image/*,.pdf"
-                       class="w-full rounded-xl bg-[#110A22] border border-dashed border-brand-gold/50 px-3 py-2.5 text-xs text-brand-muted file:ml-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:bg-brand-gold/20 file:text-brand-gold file:font-bold" />
+                       class="w-full rounded-xl bg-[#110A22] border border-dashed border-brand-gold/50 px-3 py-2.5 text-xs text-brand-muted file:ml-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:bg-brand-gold/20 file:text-brand-gold file:font-bold transition" />
                 <div id="proof-preview" class="flex items-center gap-2 mt-2 hidden"></div>
+                <p class="wa-upload-lock-msg hidden text-[11px] font-bold text-amber-300 mt-1.5">⚠️ رفع الملفات متاح للإيميل والتليجرام فقط.</p>
+              </div>
+            </div>
+
+            <div class="rounded-2xl bg-[#110A22]/80 border border-brand-border/80 p-3.5">
+              <div class="text-xs font-bold text-white mb-2">اختر طريقة إرسال الطلب:</div>
+              <div class="flex flex-wrap gap-2" id="order-channel-selector">
+                <label class="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-brand-border bg-brand-card/70 cursor-pointer text-xs font-bold text-white hover:border-emerald-400/60 transition">
+                  <input type="radio" name="order-channel" value="whatsapp" class="accent-emerald-400" />
+                  <span>واتساب</span>
+                </label>
+                <label class="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-pink-400/45 bg-brand-magenta/10 cursor-pointer text-xs font-bold text-pink-200 hover:border-pink-400/80 transition">
+                  <input type="radio" name="order-channel" value="email" class="accent-pink-400" checked />
+                  <span>الإيميل (يدعم رفع الملفات)</span>
+                </label>
+                <label class="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-sky-400/45 bg-sky-500/10 cursor-pointer text-xs font-bold text-sky-200 hover:border-sky-400/80 transition">
+                  <input type="radio" name="order-channel" value="telegram" class="accent-sky-400" />
+                  <span>تليجرام (يدعم رفع الملفات)</span>
+                </label>
+              </div>
+              <div id="wa-upload-banner" class="hidden mt-2.5 px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-400/45 text-[11px] sm:text-xs font-bold text-amber-200">
+                ⚠️ رفع الملفات متاح للإيميل والتليجرام فقط — في حالة اختيار الواتساب تم قفل خانات تحميل الملفات.
               </div>
             </div>
 
@@ -1144,13 +1166,14 @@
                         class="w-full rounded-xl bg-[#110A22] border border-brand-border px-4 py-3 text-sm text-white placeholder-white/30"></textarea>
             </div>
 
-            <div>
+            <div id="ref-files-wrap">
               <label class="block text-xs font-bold text-brand-muted mb-1.5" for="ref-files">نماذج لأعمال / ملفات مرجعية (اختياري)</label>
               <input id="ref-files" type="file" multiple accept="image/*,.pdf"
-                     class="w-full rounded-xl bg-[#110A22] border border-dashed border-brand-cyan/40 px-4 py-3 text-xs text-brand-muted file:ml-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-brand-cyan/20 file:text-brand-cyan file:font-bold" />
+                     class="w-full rounded-xl bg-[#110A22] border border-dashed border-brand-cyan/40 px-4 py-3 text-xs text-brand-muted file:ml-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-brand-cyan/20 file:text-brand-cyan file:font-bold transition" />
               <div id="file-previews" class="flex flex-wrap gap-2 mt-2.5 hidden"></div>
               <p id="file-list" class="text-[11px] text-brand-cyan mt-1.5 hidden"></p>
-              <p class="text-[11px] text-brand-muted/80 mt-1">على الموبايل يمكنك مشاركة الصور الفعلية مباشرة مع نص الطلب لتطبيق واتساب، وعلى الكمبيوتر تُفتح المحادثة بالنص لإرفاق الصور داخلها.</p>
+              <p class="wa-upload-lock-msg hidden text-[11px] font-bold text-amber-300 mt-1.5">⚠️ رفع الملفات متاح للإيميل والتليجرام فقط.</p>
+              <p class="text-[11px] text-brand-muted/80 mt-1">إرفاق الصور والملفات متاح عبر الإيميل أو التليجرام فقط.</p>
             </div>
 
             <div class="flex flex-wrap gap-2.5 pt-2">
@@ -3842,11 +3865,61 @@
         }
       });
 
+      // Lock/unlock file uploads when WhatsApp channel is selected
+      function applyOrderChannelLock(channel) {
+        const isWa = channel === 'whatsapp';
+        const proofEl = document.getElementById('payment-proof');
+        const refEl = document.getElementById('ref-files');
+        const proofWrap = document.getElementById('payment-proof-wrap');
+        const refWrap = document.getElementById('ref-files-wrap');
+        const banner = document.getElementById('wa-upload-banner');
+        const lockMsgs = document.querySelectorAll('.wa-upload-lock-msg');
+
+        [proofEl, refEl].forEach((inp) => {
+          if (!inp) return;
+          inp.disabled = isWa;
+          inp.classList.toggle('opacity-45', isWa);
+          inp.classList.toggle('cursor-not-allowed', isWa);
+          if (isWa) inp.value = '';
+        });
+        [proofWrap, refWrap].forEach((w) => {
+          if (!w) return;
+          w.classList.toggle('opacity-70', isWa);
+        });
+        if (isWa) {
+          const pp = document.getElementById('proof-preview');
+          if (pp) { pp.innerHTML = ''; pp.classList.add('hidden'); }
+          const fp = document.getElementById('file-previews');
+          if (fp) { fp.innerHTML = ''; fp.classList.add('hidden'); }
+          const fl = document.getElementById('file-list');
+          if (fl) { fl.textContent = ''; fl.classList.add('hidden'); }
+        }
+        if (banner) banner.classList.toggle('hidden', !isWa);
+        lockMsgs.forEach((m) => m.classList.toggle('hidden', !isWa));
+      }
+
+      document.querySelectorAll('input[name="order-channel"]').forEach((radio) => {
+        radio.addEventListener('change', () => {
+          applyOrderChannelLock(radio.value);
+          if (radio.value === 'whatsapp') {
+            showToast('تم قفل رفع الملفات — رفع الملفات متاح للإيميل والتليجرام فقط.');
+          }
+        });
+      });
+
       document.getElementById('brief-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const form = document.getElementById('brief-form');
         if (!form.checkValidity()) { form.reportValidity(); return; }
-        showToast('جارٍ إرسال الطلب والملفات المرفقة...');
+        const waRadio = document.querySelector('input[name="order-channel"][value="whatsapp"]');
+        const hasAnyFiles = (document.getElementById('payment-proof')?.files?.length || 0) > 0 || (document.getElementById('ref-files')?.files?.length || 0) > 0;
+        if (waRadio) waRadio.checked = true;
+        applyOrderChannelLock('whatsapp');
+        if (hasAnyFiles) {
+          showToast('رفع الملفات متاح للإيميل والتليجرام فقط — سيتم إرسال تفاصيل الطلب على واتساب بدون مرفقات.');
+        } else {
+          showToast('جارٍ إرسال الطلب على واتساب...');
+        }
         const apiRes = await submitOrderToCloudflare('whatsapp');
         if (apiRes.ok) {
           const ft = apiRes.data?.fileTotal || 0;
@@ -3878,6 +3951,9 @@
       });
 
       document.getElementById('send-email-btn')?.addEventListener('click', async () => {
+        const emRadio = document.querySelector('input[name="order-channel"][value="email"]');
+        if (emRadio) emRadio.checked = true;
+        applyOrderChannelLock('email');
         const form = document.getElementById('brief-form');
         if (!form.checkValidity()) { form.reportValidity(); return; }
         showToast('جارٍ إرسال الطلب والملفات عبر الإيميل...');
@@ -3899,6 +3975,9 @@
 
       
       document.getElementById('send-telegram-btn')?.addEventListener('click', async () => {
+        const tgRadio = document.querySelector('input[name="order-channel"][value="telegram"]');
+        if (tgRadio) tgRadio.checked = true;
+        applyOrderChannelLock('telegram');
         const form = document.getElementById('brief-form');
         if (!form.checkValidity()) { form.reportValidity(); return; }
         if (typeof submitOrderToCloudflare === 'function') {
@@ -4054,9 +4133,9 @@
           .then(r => r.ok ? r.json() : null)
           .then(data => {
             if (data && typeof data.count === 'number' && data.count > BASE) {
-              const best = Math.max(data.count, localCount);
-              if (elNum) elNum.textContent = String(best);
-              try { localStorage.setItem(COUNT_KEY, String(best)); } catch (_) {}
+              const next = data.persistent ? data.count : Math.max(data.count, localCount);
+              if (elNum) elNum.textContent = String(next);
+              try { localStorage.setItem(COUNT_KEY, String(next)); } catch (_) {}
             }
           })
           .catch(() => {});
